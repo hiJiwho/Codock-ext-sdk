@@ -1,0 +1,13 @@
+{
+  "id": "web-bdm.class-notice",
+  "label": "학급 공지 저장",
+  "category": "classroom",
+  "shape": "statement",
+  "platform": "web",
+  "permissions": ["storage"],
+  "args": [
+    { "name": "KEY", "type": "string", "label": "저장 키", "default": "today_notice" },
+    { "name": "CONTENT", "type": "string", "label": "공지 내용", "default": "체육복 챙기기" }
+  ],
+  "codeTemplate": "await BodockSDK.storage.set({{KEY}}, {{CONTENT}});"
+}

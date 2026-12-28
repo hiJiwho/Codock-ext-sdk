@@ -1,0 +1,20 @@
+{
+  "id": "flutter-bdm.starter-timer",
+  "name": "Flutter 교실 타이머 모듈",
+  "description": "flutter_eval + bodock-ipc-v2 듀얼 런타임 Tier-2 Flutter BDM 스타터",
+  "project": {
+    "id": "classroom-timer-evc",
+    "name": "교실 카운트다운 타이머",
+    "version": "1.0.0",
+    "category": "education",
+    "description": "dart_eval-0.7 기반 네이티브 Flutter 교실 타이머 모듈",
+    "author": "Codock Creator",
+    "developer": {
+      "name": "Codock Creator",
+      "github": "@codock-dev"
+    },
+    "modes": ["classroom", "teacher", "student"],
+    "permissions": ["storage", "theme", "toast"],
+    "hasWidget": false
+  }
+}

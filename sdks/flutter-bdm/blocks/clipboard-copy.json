@@ -1,0 +1,12 @@
+{
+  "id": "flutter-bdm.clipboard-copy",
+  "label": "클립보드에 텍스트 복사",
+  "category": "device",
+  "shape": "statement",
+  "platform": "flutter",
+  "permissions": ["os.clipboard"],
+  "args": [
+    { "name": "TEXT", "type": "string", "label": "복사할 텍스트", "default": "수업 참여 코드: 1024" }
+  ],
+  "dartCodeTemplate": "await bridge.invoke('os.clipboard.setText', {'text': {{TEXT}}});"
+}

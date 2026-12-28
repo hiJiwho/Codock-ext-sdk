@@ -1,0 +1,31 @@
+{
+  "id": "flutter-bdm.starter-widget",
+  "name": "Flutter 클립보드 & 홈 위젯 모듈",
+  "description": "os.clipboard 실제 capability와 buildWidget 홈 위젯(widget_ir.json)을 포함하는 스타터",
+  "project": {
+    "id": "quick-share-widget",
+    "name": "수업 코드 공유 위젯",
+    "version": "1.0.0",
+    "category": "productivity",
+    "description": "클립보드 복사 및 홈 화면 buildWidget 위젯을 지원하는 Flutter BDM 모듈",
+    "author": "Codock Creator",
+    "developer": {
+      "name": "Codock Creator",
+      "github": "@codock-dev"
+    },
+    "modes": ["classroom", "teacher"],
+    "permissions": ["storage", "toast", "os.clipboard"],
+    "hasWidget": true,
+    "widget": {
+      "enabled": true,
+      "entry": "buildWidget",
+      "defaultSpanX": 2,
+      "defaultSpanY": 2,
+      "minSpanX": 1,
+      "minSpanY": 1,
+      "maxSpanX": 4,
+      "maxSpanY": 4,
+      "refreshSec": 30
+    }
+  }
+}

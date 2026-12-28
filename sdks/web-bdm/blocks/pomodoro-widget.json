@@ -1,0 +1,12 @@
+{
+  "id": "web-bdm.pomodoro-widget",
+  "label": "홈 위젯 세션 기록 업데이트",
+  "category": "widget",
+  "shape": "statement",
+  "platform": "web",
+  "permissions": ["storage", "toast"],
+  "args": [
+    { "name": "SESSIONS", "type": "number", "label": "완료 세션 수", "default": 1, "min": 0, "max": 99 }
+  ],
+  "codeTemplate": "await BodockSDK.storage.set('completed_sessions', {{SESSIONS}});"
+}

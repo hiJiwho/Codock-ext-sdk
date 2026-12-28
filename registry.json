@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "platform": "Codock Extension SDK Registry",
+  "domain": "adds.sdks.codock.753210.xyz",
+  "baseUrl": "https://adds.sdks.codock.753210.xyz",
+  "generatedAt": "2026-12-28T03:43:06.410Z",
+  "counts": {
+    "total": 2,
+    "verified": 2,
+    "unverified": 0,
+    "blocks": 8
+  },
+  "packages": [
+    {
+      "id": "flutter-bdm",
+      "name": "Bo-dock Flutter BDM Extension SDK",
+      "description": "Bo-dock Store Tier-2 (.flutter.BDM / dart_eval-0.7 module.evc) 내보내기 및 PR 번들 생성 공식 Extension/Build SDK",
+      "version": "1.0.0",
+      "kind": "ext",
+      "requiresLang": [
+        "flutter"
+      ],
+      "targets": [
+        "flutter.BDM"
+      ],
+      "entry": "build/exporter.mjs",
+      "url": "https://adds.sdks.codock.753210.xyz/dist/flutter-bdm-1.0.0.zip",
+      "sha256": "70b5c9d45d98622b1339ff6f435990f69ce570db895b4534dc28df97503bd837",
+      "contentSha256": "673cd24cb8d8e3623fbdf39ed60200af28ecfd038695d73af83268b8024c35cd",
+      "sizeBytes": 23860,
+      "blocks": [
+        "flutter-bdm.timer",
+        "flutter-bdm.clipboard-copy",
+        "flutter-bdm.toast-banner",
+        "flutter-bdm.widget-card"
+      ],
+      "verified": true,
+      "badge": null
+    },
+    {
+      "id": "web-bdm",
+      "name": "Bo-dock Web BDM Extension SDK",
+      "description": "Bo-dock Store Tier-3 (.web.BDM) 내보내기 및 PR 번들 생성 공식 Extension/Build SDK (BodockSDK v2.0.0 내장)",
+      "version": "1.0.0",
+      "kind": "ext",
+      "requiresLang": [
+        "html-ts"
+      ],
+      "targets": [
+        "web.BDM"
+      ],
+      "entry": "build/exporter.mjs",
+      "url": "https://adds.sdks.codock.753210.xyz/dist/web-bdm-1.0.0.zip",
+      "sha256": "f7236c6abc8938d02448dac05a381df1b25aafe74313ff419e2010dcfae10d28",
+      "contentSha256": "1f39d1a0b3251078ccec1b5e92d3f23dd90303bddce0c763c6f15f0e39e94a36",
+      "sizeBytes": 32076,
+      "blocks": [
+        "web-bdm.meal-alarm",
+        "web-bdm.class-notice",
+        "web-bdm.pomodoro-widget",
+        "web-bdm.theme-sync"
+      ],
+      "verified": true,
+      "badge": null
+    }
+  ]
+}

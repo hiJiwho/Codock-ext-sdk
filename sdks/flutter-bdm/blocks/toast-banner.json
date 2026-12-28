@@ -1,0 +1,12 @@
+{
+  "id": "flutter-bdm.toast-banner",
+  "label": "Bo-dock IPC 토스트 알림",
+  "category": "ui",
+  "shape": "statement",
+  "platform": "flutter",
+  "permissions": ["toast"],
+  "args": [
+    { "name": "MESSAGE", "type": "string", "label": "메시지", "default": "발표 시간입니다!" }
+  ],
+  "dartCodeTemplate": "await bridge.toastShow({{MESSAGE}});"
+}

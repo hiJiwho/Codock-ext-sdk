@@ -1,0 +1,10 @@
+{
+  "id": "web-bdm.theme-sync",
+  "label": "Bo-dock 테마 동기화",
+  "category": "ui",
+  "shape": "statement",
+  "platform": "web",
+  "permissions": ["theme"],
+  "args": [],
+  "codeTemplate": "const currentTheme = await BodockSDK.theme.get();"
+}

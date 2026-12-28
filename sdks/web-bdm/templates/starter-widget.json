@@ -1,0 +1,31 @@
+{
+  "id": "web-bdm.starter-widget",
+  "name": "포모도로 타이머 + 커스텀 홈 위젯",
+  "description": "widget.html 커스텀 홈 위젯을 함께 번들링하는 웹 BDM 스타터",
+  "project": {
+    "id": "focus-timer-plus",
+    "name": "집중 교실 타이머",
+    "version": "1.0.0",
+    "category": "productivity",
+    "description": "BodockSDK v2.0.0 기반 교실 집중 타이머와 홈 화면 위젯",
+    "author": "Codock Creator",
+    "developer": {
+      "name": "Codock Creator",
+      "github": "@codock-dev"
+    },
+    "modes": ["classroom", "teacher", "student"],
+    "permissions": ["storage", "theme", "toast"],
+    "hasWidget": true,
+    "widget": {
+      "enabled": true,
+      "entry": "widget.html",
+      "defaultSpanX": 2,
+      "defaultSpanY": 1,
+      "minSpanX": 1,
+      "minSpanY": 1,
+      "maxSpanX": 4,
+      "maxSpanY": 2,
+      "refreshSec": 0
+    }
+  }
+}

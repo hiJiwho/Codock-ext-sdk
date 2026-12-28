@@ -1,0 +1,15 @@
+{
+  "name": "codock-ext-sdk",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Codock Extension & Build SDK Registry (adds.sdks.codock.753210.xyz)",
+  "type": "module",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "build:registry": "node scripts/build_registry.mjs",
+    "check:registry": "node scripts/build_registry.mjs --check"
+  }
+}
