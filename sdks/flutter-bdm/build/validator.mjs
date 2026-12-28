@@ -110,8 +110,29 @@ export function sha256Hex(data) {
   return crypto.createHash('sha256').update(data).digest('hex');
 }
 
+const FORBIDDEN_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 export function isPlainObject(v) {
   return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
+export function findPrototypePollutionKey(value, seen = new Set()) {
+  if (!value || typeof value !== 'object') return null;
+  if (seen.has(value)) return null;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const hit = findPrototypePollutionKey(item, seen);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  for (const key of Object.getOwnPropertyNames(value)) {
+    if (FORBIDDEN_PROTO_KEYS.has(key)) return key;
+    const hit = findPrototypePollutionKey(value[key], seen);
+    if (hit) return hit;
+  }
+  return null;
 }
 
 export function isCodockSelfModule(meta) {
@@ -156,14 +177,20 @@ export function stripCodeComments(code) {
     .replace(/(^|[^:])\/\/.*$/gm, '$1 ');
 }
 
+const WINDOWS_RESERVED_NAME_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+
 export function isUnsafeArchivePath(rawPath) {
   const p = String(rawPath ?? '');
   if (!p || p.length > 240) return true;
-  if (/[\u0000-\u001f\u007f-\u009f]/.test(p)) return true;
-  if (p.includes('\\') || p.startsWith('/') || /^[A-Za-z]:/.test(p)) return true;
+  if (/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(p)) return true;
+  if (p.includes('\\') || p.startsWith('/') || p.endsWith('/') || /^[A-Za-z]:/.test(p)) return true;
   const segments = p.split('/');
   for (const seg of segments) {
     if (!seg || seg === '.' || seg === '..' || seg.startsWith('.') || /[ .]$/.test(seg)) {
+      return true;
+    }
+    const base = seg.split('.')[0];
+    if (WINDOWS_RESERVED_NAME_RE.test(base)) {
       return true;
     }
   }
@@ -274,6 +301,10 @@ export function validateBdmManifest(manifest, options = {}) {
   const label = options.label ?? 'manifest';
   if (!isPlainObject(manifest)) {
     return [`${label}: manifest must be a JSON object.`];
+  }
+  const protoKey = findPrototypePollutionKey(manifest);
+  if (protoKey) {
+    return [`${label}: E_PROTO_POLLUTION forbidden key "${protoKey}" in manifest.`];
   }
   if (manifest.schemaVersion !== undefined && manifest.schemaVersion !== 3) {
     errors.push(`${label}: schemaVersion must be 3.`);
@@ -582,15 +613,16 @@ export function validateBdmArchiveForStore(archiveOrBuffer, options = {}) {
       scanRegex(securityFindings, cleaned, htmlName, 'dynamic-import', WEB_DYNAMIC_IMPORT_RE);
     }
 
-    const appJsEntry = byPath.get('app.js');
-    if (appJsEntry) {
-      const appText = stripCodeComments(appJsEntry.text ?? appJsEntry.data?.toString('utf8') ?? '');
-      scanRegex(securityFindings, appText, 'app.js', 'privileged-api', WEB_PRIVILEGED_API_RE);
-      scanRegex(securityFindings, appText, 'app.js', 'electron-bridge', WEB_ELECTRON_BRIDGE_RE);
-      scanRegex(securityFindings, appText, 'app.js', 'dynamic-exec', WEB_DYNAMIC_EXEC_RE);
-      scanRegex(securityFindings, appText, 'app.js', 'network-api', WEB_NETWORK_API_RE);
-      scanRegex(securityFindings, appText, 'app.js', 'document-cookie', WEB_DOCUMENT_COOKIE_RE);
-      scanRegex(securityFindings, appText, 'app.js', 'dynamic-import', WEB_DYNAMIC_IMPORT_RE);
+    for (const jsName of ['app.js', 'widget.js']) {
+      const jsEntry = byPath.get(jsName);
+      if (!jsEntry) continue;
+      const appText = stripCodeComments(jsEntry.text ?? jsEntry.data?.toString('utf8') ?? '');
+      scanRegex(securityFindings, appText, jsName, 'privileged-api', WEB_PRIVILEGED_API_RE);
+      scanRegex(securityFindings, appText, jsName, 'electron-bridge', WEB_ELECTRON_BRIDGE_RE);
+      scanRegex(securityFindings, appText, jsName, 'dynamic-exec', WEB_DYNAMIC_EXEC_RE);
+      scanRegex(securityFindings, appText, jsName, 'network-api', WEB_NETWORK_API_RE);
+      scanRegex(securityFindings, appText, jsName, 'document-cookie', WEB_DOCUMENT_COOKIE_RE);
+      scanRegex(securityFindings, appText, jsName, 'dynamic-import', WEB_DYNAMIC_IMPORT_RE);
     }
   } else if (isFlutter && manifest) {
     const evcEntry = byPath.get('module.evc');
@@ -609,9 +641,10 @@ export function validateBdmArchiveForStore(archiveOrBuffer, options = {}) {
     } else {
       const dartEntry = byPath.get('lib/main.dart');
       const dartText = dartEntry.text ?? dartEntry.data?.toString('utf8') ?? '';
-      const importRe = /^\s*import\s+['"]([^'"]+)['"]/gm;
+      const cleanedDart = stripCodeComments(dartText);
+      const importRe = /\b(?:import|export)\s+['"]([^'"]+)['"]/g;
       let m;
-      while ((m = importRe.exec(dartText)) !== null) {
+      while ((m = importRe.exec(cleanedDart)) !== null) {
         if (!FLUTTER_ALLOWED_DART_IMPORTS.has(m[1])) {
           securityFindings.push({
             path: 'lib/main.dart',
@@ -624,17 +657,39 @@ export function validateBdmArchiveForStore(archiveOrBuffer, options = {}) {
       }
       scanRegex(
         securityFindings,
-        stripCodeComments(dartText),
+        cleanedDart,
         'lib/main.dart',
         'privileged-api',
         FLUTTER_PRIVILEGED_API_RE
       );
     }
-    if (!byPath.has('ui_ir.json')) {
+    const uiIrEntry = byPath.get('ui_ir.json');
+    if (!uiIrEntry) {
       addCheck('layout:ui-ir', 'fail', 'flutter.BDM 아카이브에 ui_ir.json이 없습니다.');
+    } else {
+      try {
+        const uiIrParsed = JSON.parse(uiIrEntry.text ?? uiIrEntry.data?.toString('utf8') ?? '');
+        if (!isPlainObject(uiIrParsed)) {
+          addCheck('layout:ui-ir', 'fail', 'ui_ir.json 최상위 값은 JSON 객체여야 합니다.');
+        }
+      } catch (err) {
+        addCheck('layout:ui-ir', 'fail', `ui_ir.json JSON 파싱 실패: ${err.message}`);
+      }
     }
-    if ((manifest.hasWidget === true || manifest.widget?.enabled === true) && !byPath.has('widget_ir.json')) {
-      addCheck('layout:widget-ir', 'fail', '위젯이 활성화된 flutter.BDM 아카이브에 widget_ir.json이 없습니다.');
+    if (manifest.hasWidget === true || manifest.widget?.enabled === true) {
+      const widgetIrEntry = byPath.get('widget_ir.json');
+      if (!widgetIrEntry) {
+        addCheck('layout:widget-ir', 'fail', '위젯이 활성화된 flutter.BDM 아카이브에 widget_ir.json이 없습니다.');
+      } else {
+        try {
+          const wIrParsed = JSON.parse(widgetIrEntry.text ?? widgetIrEntry.data?.toString('utf8') ?? '');
+          if (!isPlainObject(wIrParsed)) {
+            addCheck('layout:widget-ir', 'fail', 'widget_ir.json 최상위 값은 JSON 객체여야 합니다.');
+          }
+        } catch (err) {
+          addCheck('layout:widget-ir', 'fail', `widget_ir.json JSON 파싱 실패: ${err.message}`);
+        }
+      }
     }
   }
 
@@ -763,8 +818,21 @@ export function validatePr({
     const manifestPath = path.join(modDir, 'manifest.json');
     const label = `\`${tierDir}/${modId}\``;
 
+    try {
+      if (fs.existsSync(modDir) && fs.lstatSync(modDir).isSymbolicLink()) {
+        errors.push(`${label}: Symlink module directory is not allowed.`);
+        continue;
+      }
+    } catch {
+      // ignore missing
+    }
+
     if (!fs.existsSync(manifestPath)) {
       errors.push(`${label}: Missing required \`manifest.json\`.`);
+      continue;
+    }
+    if (fs.lstatSync(manifestPath).isSymbolicLink()) {
+      errors.push(`${label}: Symlink \`manifest.json\` is not allowed.`);
       continue;
     }
 
@@ -778,6 +846,11 @@ export function validatePr({
 
     if (!isPlainObject(manifest)) {
       errors.push(`${label}: \`manifest.json\` must be a JSON object.`);
+      continue;
+    }
+    const prProtoKey = findPrototypePollutionKey(manifest);
+    if (prProtoKey) {
+      errors.push(`${label}: E_PROTO_POLLUTION forbidden key \`${prProtoKey}\` in \`manifest.json\`.`);
       continue;
     }
 
@@ -930,14 +1003,25 @@ export function validatePr({
     });
   }
 
-  // Verify every archive in seenArchives has matching folder + manifest.id == folder == archive base
+  // Verify every archive in seenArchives has matching folder + valid ZIP preflight
   for (const arc of seenArchives) {
     const modDir = path.join(effectiveRoot, arc.tierDir, arc.baseId);
     const manifestPath = path.join(modDir, 'manifest.json');
+    const arcFilePath = path.join(effectiveRoot, arc.filename);
     if (!fs.existsSync(manifestPath)) {
       errors.push(
         `Archive \`${arc.filename}\` has no matching module folder \`${arc.tierDir}/${arc.baseId}/manifest.json\`.`
       );
+    }
+    if (fs.existsSync(arcFilePath)) {
+      if (fs.lstatSync(arcFilePath).isSymbolicLink()) {
+        errors.push(`Archive \`${arc.filename}\` cannot be a symbolic link.`);
+      } else {
+        const pf = preflightZip(fs.readFileSync(arcFilePath));
+        if (!pf.ok) {
+          errors.push(`Archive \`${arc.filename}\` failed ZIP preflight: ${pf.errors.join(' / ')}`);
+        }
+      }
     }
   }
 

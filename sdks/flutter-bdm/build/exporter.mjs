@@ -7,6 +7,7 @@ import {
   RESERVED_ID_PREFIXES,
   SEMVER_REGEX,
   VALID_MODES,
+  findPrototypePollutionKey,
   isCodockSelfModule,
   isDisallowedExportPermission,
   isPlainObject,
@@ -177,7 +178,11 @@ function normalizeFlutterProjectMeta(rawProject) {
     dartCode: typeof src.dartCode === 'string' ? src.dartCode : '',
     uiIr: isPlainObject(src.uiIr) ? src.uiIr : null,
     widgetIr: isPlainObject(src.widgetIr) ? src.widgetIr : null,
-    evcBytes: Buffer.isBuffer(src.evcBytes) ? src.evcBytes : null,
+    evcBytes: Buffer.isBuffer(src.evcBytes)
+      ? src.evcBytes
+      : src.evcBytes instanceof Uint8Array
+        ? Buffer.from(src.evcBytes)
+        : null,
     folderNameOverride: src.folderName,
     archiveBaseOverride: src.archiveName,
   };
@@ -191,7 +196,26 @@ function normalizeFlutterProjectMeta(rawProject) {
  * - Never includes `sha256` or `url` in `manifest.json`
  * - Rejects bare `os` and kernel/system permissions while allowing real capabilities like `os.clipboard`
  */
+function findSymlinkInPaths(paths) {
+  for (const target of paths) {
+    try {
+      if (fs.lstatSync(target).isSymbolicLink()) return target;
+    } catch (err) {
+      if (err?.code !== 'ENOENT') throw err;
+    }
+  }
+  return null;
+}
+
 export async function exportFlutterBdm(rawProject, options = {}) {
+  const protoKey = findPrototypePollutionKey(rawProject);
+  if (protoKey) {
+    return {
+      ok: false,
+      code: 'E_PROTO_POLLUTION',
+      error: `허용되지 않는 프로토타입 오염 키("${protoKey}")가 입력에 포함되어 있습니다.`,
+    };
+  }
   const meta = normalizeFlutterProjectMeta(rawProject);
 
   if (!BDM_ID_REGEX.test(meta.id)) {
@@ -351,8 +375,18 @@ export async function exportFlutterBdm(rawProject, options = {}) {
   let prValidation = null;
 
   if (options.outDir) {
-    folderDir = path.join(options.outDir, 'pr', 'second', manifest.id);
-    archivePath = path.join(options.outDir, 'pr', 'second', archiveFileName);
+    const prRoot = path.join(options.outDir, 'pr');
+    const tierRoot = path.join(prRoot, 'second');
+    folderDir = path.join(tierRoot, manifest.id);
+    archivePath = path.join(tierRoot, archiveFileName);
+    const sym = findSymlinkInPaths([options.outDir, prRoot, tierRoot, folderDir, archivePath]);
+    if (sym) {
+      return {
+        ok: false,
+        code: 'E_SYMLINK_FORBIDDEN',
+        error: `심볼릭 링크 출력 경로는 허용되지 않습니다: ${sym}`,
+      };
+    }
     fs.rmSync(folderDir, { recursive: true, force: true });
     fs.mkdirSync(folderDir, { recursive: true });
     for (const f of fileEntries) {

@@ -10,6 +10,7 @@ import {
   RESERVED_ID_PREFIXES,
   SEMVER_REGEX,
   VALID_MODES,
+  findPrototypePollutionKey,
   isCodockSelfModule,
   isDisallowedExportPermission,
   isPlainObject,
@@ -265,12 +266,16 @@ function normalizeWebProjectMeta(rawProject) {
     required: src.required,
     hasWidget: widgetRequested,
     widget,
-    accentColor: typeof src.accentColor === 'string' ? src.accentColor : '#3B82F6',
+    accentColor:
+      typeof src.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(src.accentColor.trim())
+        ? src.accentColor.trim()
+        : '#3B82F6',
     customHtml: typeof src.indexHtml === 'string' ? src.indexHtml : '',
     customBodyHtml: typeof src.bodyHtml === 'string' ? src.bodyHtml : '',
     customWidgetHtml: typeof src.widgetHtml === 'string' ? src.widgetHtml : '',
     customWidgetBodyHtml: typeof src.widgetBodyHtml === 'string' ? src.widgetBodyHtml : '',
     customCss: typeof src.stylesCss === 'string' ? src.stylesCss : '',
+    customWidgetCss: typeof src.widgetCss === 'string' ? src.widgetCss : '',
     appCode: typeof src.appJs === 'string' ? src.appJs : typeof src.tsCode === 'string' ? src.tsCode : '',
     folderNameOverride: src.folderName,
     archiveBaseOverride: src.archiveName,
@@ -285,7 +290,34 @@ function normalizeWebProjectMeta(rawProject) {
  * - Never includes `sha256` or `url` in `manifest.json`
  * - Enforces 0 forbidden permissions (including bare `os`)
  */
+const LOCAL_BODOCK_SDK_SCRIPT_RE =
+  /<script\b[^>]*\bsrc\s*=\s*(?:["'](?:\.\/)?bodock-sdk\.js["']|(?:\.\/)?bodock-sdk\.js)[^>]*>/i;
+
+function hasActiveLocalBodockSdkScript(html) {
+  const withoutComments = String(html ?? '').replace(/<!--[\s\S]*?-->/g, '');
+  return LOCAL_BODOCK_SDK_SCRIPT_RE.test(withoutComments);
+}
+
+function findSymlinkInPaths(paths) {
+  for (const target of paths) {
+    try {
+      if (fs.lstatSync(target).isSymbolicLink()) return target;
+    } catch (err) {
+      if (err?.code !== 'ENOENT') throw err;
+    }
+  }
+  return null;
+}
+
 export async function exportWebBdm(rawProject, options = {}) {
+  const protoKey = findPrototypePollutionKey(rawProject);
+  if (protoKey) {
+    return {
+      ok: false,
+      code: 'E_PROTO_POLLUTION',
+      error: `허용되지 않는 프로토타입 오염 키("${protoKey}")가 입력에 포함되어 있습니다.`,
+    };
+  }
   const meta = normalizeWebProjectMeta(rawProject);
 
   // Enforce id === folderName === archiveFilenameBase
@@ -384,8 +416,8 @@ export async function exportWebBdm(rawProject, options = {}) {
     ? meta.customHtml
     : buildDefaultIndexHtml(meta, meta.customBodyHtml);
 
-  // Verify index.html references local ./bodock-sdk.js
-  if (!indexHtml.includes('./bodock-sdk.js') && !indexHtml.includes('"bodock-sdk.js"')) {
+  // Verify index.html references local ./bodock-sdk.js (outside HTML comments)
+  if (!hasActiveLocalBodockSdkScript(indexHtml)) {
     return {
       ok: false,
       code: 'E_MISSING_LOCAL_SDK_SCRIPT',
@@ -405,7 +437,7 @@ export async function exportWebBdm(rawProject, options = {}) {
     const widgetHtml = meta.customWidgetHtml.trim()
       ? meta.customWidgetHtml
       : buildDefaultWidgetHtml(meta, meta.customWidgetBodyHtml);
-    if (!widgetHtml.includes('./bodock-sdk.js') && !widgetHtml.includes('"bodock-sdk.js"')) {
+    if (!hasActiveLocalBodockSdkScript(widgetHtml)) {
       return {
         ok: false,
         code: 'E_MISSING_LOCAL_SDK_SCRIPT',
@@ -413,6 +445,9 @@ export async function exportWebBdm(rawProject, options = {}) {
       };
     }
     fileEntries.push({ path: 'widget.html', data: Buffer.from(widgetHtml, 'utf8') });
+    if (meta.customWidgetCss.trim()) {
+      fileEntries.push({ path: 'widget.css', data: Buffer.from(`${meta.customWidgetCss.trim()}\n`, 'utf8') });
+    }
   }
 
   const archiveFileName = `${manifest.id}.web.BDM`;
@@ -456,8 +491,18 @@ export async function exportWebBdm(rawProject, options = {}) {
   let prValidation = null;
 
   if (options.outDir) {
-    folderDir = path.join(options.outDir, 'pr', 'third', manifest.id);
-    archivePath = path.join(options.outDir, 'pr', 'third', archiveFileName);
+    const prRoot = path.join(options.outDir, 'pr');
+    const tierRoot = path.join(prRoot, 'third');
+    folderDir = path.join(tierRoot, manifest.id);
+    archivePath = path.join(tierRoot, archiveFileName);
+    const sym = findSymlinkInPaths([options.outDir, prRoot, tierRoot, folderDir, archivePath]);
+    if (sym) {
+      return {
+        ok: false,
+        code: 'E_SYMLINK_FORBIDDEN',
+        error: `심볼릭 링크 출력 경로는 허용되지 않습니다: ${sym}`,
+      };
+    }
     fs.rmSync(folderDir, { recursive: true, force: true });
     fs.mkdirSync(folderDir, { recursive: true });
     for (const f of fileEntries) {

@@ -5,15 +5,40 @@ import { pathToFileURL } from 'node:url';
 import { preflightZip } from './zip.mjs';
 
 export const SDK_ID_REGEX = /^[a-z0-9][a-z0-9-]{1,63}$/;
+export const RESERVED_SDK_ID_PREFIXES = Object.freeze(['sys-', 'mod-']);
+export const FORBIDDEN_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const RESERVED_SDK_IDS = new Set(['constructor', 'prototype', 'tostring', 'valueof', 'hasownproperty']);
 export const SEMVER_REGEX =
   /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 export const SHA256_REGEX = /^[0-9a-f]{64}$/;
+
+export function findPrototypePollutionKey(value, seen = new Set()) {
+  if (!value || typeof value !== 'object') return null;
+  if (seen.has(value)) return null;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const hit = findPrototypePollutionKey(item, seen);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  for (const key of Object.getOwnPropertyNames(value)) {
+    if (FORBIDDEN_PROTO_KEYS.has(key)) return key;
+    const hit = findPrototypePollutionKey(value[key], seen);
+    if (hit) return hit;
+  }
+  return null;
+}
 
 export function sha256Hex(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
 export function listSdkPayloadFiles(sdkDir) {
+  if (fs.lstatSync(sdkDir).isSymbolicLink()) {
+    throw new Error(`E_SYMLINK_FORBIDDEN: SDK root directory cannot be a symbolic link: ${sdkDir}`);
+  }
   const results = [];
   function walk(currentDir, relPrefix) {
     const entries = fs.readdirSync(currentDir, { withFileTypes: true });
@@ -22,6 +47,9 @@ export function listSdkPayloadFiles(sdkDir) {
       if (ent.name === '.DS_Store') continue;
       const relPath = relPrefix ? `${relPrefix}/${ent.name}` : ent.name;
       const fullPath = path.join(currentDir, ent.name);
+      if (ent.isSymbolicLink()) {
+        throw new Error(`E_SYMLINK_FORBIDDEN: Symbolic link not allowed inside SDK directory: ${relPath}`);
+      }
       if (ent.isDirectory()) {
         walk(fullPath, relPath);
       } else if (ent.isFile()) {
@@ -74,6 +102,15 @@ export function validateExtSdkManifest(manifest, options = {}) {
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
     return { ok: false, errors: ['sdk.manifest.json must be a JSON object.'] };
   }
+  const protoKey = findPrototypePollutionKey(manifest);
+  if (protoKey) {
+    return { ok: false, errors: [`E_PROTO_POLLUTION: Forbidden key "${protoKey}" in sdk.manifest.json.`] };
+  }
+  if ('verified' in manifest || 'official' in manifest || 'badge' in manifest) {
+    errors.push(
+      'E_VERIFIED_SPOOFING: sdk.manifest.json must not self-declare "verified", "official", or "badge" (trust badges are assigned exclusively by the registry builder).'
+    );
+  }
 
   const requiredFields = [
     'id',
@@ -100,6 +137,11 @@ export function validateExtSdkManifest(manifest, options = {}) {
   const sdkId = typeof manifest.id === 'string' ? manifest.id.trim() : '';
   if (!SDK_ID_REGEX.test(sdkId)) {
     errors.push(`Invalid SDK id "${manifest.id}": must be lowercase kebab-case (2-64 chars).`);
+  } else if (
+    RESERVED_SDK_ID_PREFIXES.some((prefix) => sdkId.startsWith(prefix)) ||
+    RESERVED_SDK_IDS.has(sdkId)
+  ) {
+    errors.push(`E_RESERVED_SDK_ID: SDK id "${sdkId}" uses a reserved name or prefix.`);
   }
   if (options.expectedFolderId && sdkId !== options.expectedFolderId) {
     errors.push(`SDK folder name "${options.expectedFolderId}" must match manifest.id "${sdkId}".`);
@@ -177,11 +219,18 @@ export function validateExtSdkManifest(manifest, options = {}) {
   // Optional disk verification if sdkDir provided
   if (options.sdkDir && errors.length === 0) {
     const sdkDir = options.sdkDir;
-    const entryFull = path.join(sdkDir, manifest.entry);
-    if (!fs.existsSync(entryFull)) {
-      errors.push(`SDK "${sdkId}": entry file "${manifest.entry}" does not exist.`);
+    const resolvedSdkDir = path.resolve(sdkDir);
+    const entryFull = path.resolve(resolvedSdkDir, manifest.entry);
+    if (!entryFull.startsWith(resolvedSdkDir + path.sep) || !fs.existsSync(entryFull)) {
+      errors.push(`SDK "${sdkId}": entry file "${manifest.entry}" does not exist or escapes SDK root.`);
     }
-    const actualFiles = listSdkPayloadFiles(sdkDir);
+    let actualFiles = [];
+    try {
+      actualFiles = listSdkPayloadFiles(sdkDir);
+    } catch (err) {
+      errors.push(err.message);
+      return { ok: false, errors, blockIds };
+    }
     const declaredFiles = [...manifest.files].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     if (JSON.stringify(actualFiles) !== JSON.stringify(declaredFiles)) {
       errors.push(
@@ -202,6 +251,7 @@ export function validateExtSdkManifest(manifest, options = {}) {
       errors.push(`SDK "${sdkId}": missing required "blocks/" directory.`);
     } else {
       const blockFiles = fs.readdirSync(blocksDir).filter((f) => f.endsWith('.json')).sort();
+      const seenDiskBlocks = new Set();
       for (const bf of blockFiles) {
         const parsed = JSON.parse(fs.readFileSync(path.join(blocksDir, bf), 'utf8'));
         const items = Array.isArray(parsed) ? parsed : [parsed];
@@ -210,11 +260,25 @@ export function validateExtSdkManifest(manifest, options = {}) {
             errors.push(
               `E_BLOCK_NAMESPACE: Block file "blocks/${bf}" defines invalid block id "${b?.id}" (must start with "${sdkId}.").`
             );
+          } else if (seenDiskBlocks.has(b.id)) {
+            errors.push(
+              `E_BLOCK_COLLISION: Duplicate block id "${b.id}" across blocks/*.json in SDK "${sdkId}".`
+            );
+          } else {
+            seenDiskBlocks.add(b.id);
           }
           if (b?.id && !blockIds.includes(b.id)) {
             errors.push(
               `SDK "${sdkId}": block "${b.id}" in "blocks/${bf}" is not declared in sdk.manifest.json blocks[].`
             );
+          }
+        }
+      }
+      for (const rawBlock of manifest.blocks) {
+        if (rawBlock && typeof rawBlock === 'object' && typeof rawBlock.file === 'string') {
+          const bfFull = path.resolve(resolvedSdkDir, rawBlock.file);
+          if (!bfFull.startsWith(resolvedSdkDir + path.sep) || !fs.existsSync(bfFull)) {
+            errors.push(`SDK "${sdkId}": declared block file "${rawBlock.file}" does not exist.`);
           }
         }
       }
@@ -351,6 +415,25 @@ export function installExtSdkFromZip({ zipBytes, registryEntry, installRoot, exi
     };
   }
 
+  if (registryEntry.id && manifest.id !== registryEntry.id) {
+    return {
+      ok: false,
+      installed: false,
+      blocked: true,
+      code: 'E_MANIFEST_ID_MISMATCH',
+      error: `레지스트리 id("${registryEntry.id}")와 ZIP 내부 manifest.id("${manifest.id}")가 일치하지 않습니다.`,
+    };
+  }
+  if (registryEntry.version && manifest.version !== registryEntry.version) {
+    return {
+      ok: false,
+      installed: false,
+      blocked: true,
+      code: 'E_MANIFEST_VERSION_MISMATCH',
+      error: `레지스트리 version("${registryEntry.version}")와 ZIP 내부 manifest.version("${manifest.version}")가 일치하지 않습니다.`,
+    };
+  }
+
   const nsCheck = validateGlobalSdkNamespaces([...existingManifests, manifest]);
   if (!nsCheck.ok) {
     return {
@@ -359,6 +442,20 @@ export function installExtSdkFromZip({ zipBytes, registryEntry, installRoot, exi
       blocked: true,
       code: 'E_NAMESPACE_VIOLATION',
       error: nsCheck.errors.join(' / '),
+    };
+  }
+
+  const actualPayloadFiles = [...fileMap.keys()]
+    .filter((k) => k !== 'sdk.manifest.json')
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const declaredFiles = [...manifest.files].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  if (JSON.stringify(actualPayloadFiles) !== JSON.stringify(declaredFiles)) {
+    return {
+      ok: false,
+      installed: false,
+      blocked: true,
+      code: 'E_MANIFEST_FILES_MISMATCH',
+      error: 'ZIP 내부 파일 목록과 sdk.manifest.json의 files[] 목록이 일치하지 않습니다.',
     };
   }
 
@@ -375,10 +472,47 @@ export function installExtSdkFromZip({ zipBytes, registryEntry, installRoot, exi
 
   let targetDir = null;
   if (installRoot) {
-    targetDir = path.join(installRoot, manifest.id);
+    if (fs.existsSync(installRoot) && fs.lstatSync(installRoot).isSymbolicLink()) {
+      return {
+        ok: false,
+        installed: false,
+        blocked: true,
+        code: 'E_SYMLINK_FORBIDDEN',
+        error: `심볼릭 링크 설치 루트는 허용되지 않습니다: ${installRoot}`,
+      };
+    }
+    const resolvedRoot = path.resolve(installRoot);
+    targetDir = path.resolve(resolvedRoot, manifest.id);
+    if (!targetDir.startsWith(resolvedRoot + path.sep)) {
+      return {
+        ok: false,
+        installed: false,
+        blocked: true,
+        code: 'E_ZIP_UNSAFE_PATH',
+        error: `안전하지 않은 설치 경로입니다: ${targetDir}`,
+      };
+    }
+    if (fs.existsSync(targetDir) && fs.lstatSync(targetDir).isSymbolicLink()) {
+      return {
+        ok: false,
+        installed: false,
+        blocked: true,
+        code: 'E_SYMLINK_FORBIDDEN',
+        error: `심볼릭 링크 대상 디렉터리는 허용되지 않습니다: ${targetDir}`,
+      };
+    }
     fs.rmSync(targetDir, { recursive: true, force: true });
     for (const [relPath, fileData] of fileMap.entries()) {
-      const dest = path.join(targetDir, relPath);
+      const dest = path.resolve(targetDir, relPath);
+      if (!dest.startsWith(targetDir + path.sep)) {
+        return {
+          ok: false,
+          installed: false,
+          blocked: true,
+          code: 'E_ZIP_UNSAFE_PATH',
+          error: `ZIP 항목이 설치 디렉터리를 벗어납니다: ${relPath}`,
+        };
+      }
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, fileData);
     }

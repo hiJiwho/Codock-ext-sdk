@@ -12,6 +12,14 @@ export const DETERMINISTIC_DOS_DATE = ((2026 - 1980) << 9) | (1 << 5) | 1; // 0x
 export const DETERMINISTIC_DOS_TIME = 0x0000;
 export const UTF8_FLAG = 0x0800;
 
+export const DEFAULT_MAX_ENTRY_BYTES = 50 * 1024 * 1024;
+export const DEFAULT_MAX_TOTAL_BYTES = 100 * 1024 * 1024;
+
+const UNIX_SYMLINK_MODE = 0o120000;
+const UNIX_FILE_TYPE_MASK = 0o170000;
+const WINDOWS_RESERVED_NAME_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+const UNSAFE_CHAR_RE = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
+
 const CRC32_TABLE = (() => {
   const table = new Uint32Array(256);
   for (let i = 0; i < 256; i += 1) {
@@ -35,12 +43,15 @@ export function crc32(buf) {
 
 export function isUnsafeZipPath(rawPath) {
   if (typeof rawPath !== 'string' || rawPath.length === 0 || rawPath.length > 240) return true;
-  if (/[\u0000-\u001f\u007f-\u009f]/.test(rawPath)) return true;
+  if (UNSAFE_CHAR_RE.test(rawPath)) return true;
   if (rawPath.includes('\\') || rawPath.startsWith('/') || rawPath.endsWith('/')) return true;
   if (/^[A-Za-z]:/.test(rawPath)) return true;
   const parts = rawPath.split('/');
   for (const seg of parts) {
     if (!seg || seg === '.' || seg === '..') return true;
+    if (/[ .]$/.test(seg)) return true;
+    const base = seg.split('.')[0];
+    if (WINDOWS_RESERVED_NAME_RE.test(base)) return true;
   }
   return false;
 }
@@ -197,6 +208,8 @@ function hasZip64ExtraField(extraBuf) {
  * Strict ZIP preflight validator & extractor:
  * - Rejects ZIP64 EOCD / Locator / 0xFFFF / 0xFFFFFFFF sentinels / 0x0001 extra tag
  * - Requires EOCD comment length === 0 and exact EOCD at buffer tail (`len - 22`)
+ * - Rejects Unix symlink entries (`S_IFLNK` in external file attributes)
+ * - Enforces entry & total uncompressed size caps (ZIP bomb defense)
  * - Verifies Central Directory <-> Local File Header exact parity
  * - Decompresses and verifies CRC-32 and uncompressed sizes
  * - Optional deterministic timestamp check
@@ -217,6 +230,15 @@ export function preflightZip(rawBuffer, options = {}) {
       entries: [],
     };
   }
+
+  const maxEntryBytes =
+    typeof options.maxEntryBytes === 'number' && options.maxEntryBytes > 0
+      ? options.maxEntryBytes
+      : DEFAULT_MAX_ENTRY_BYTES;
+  const maxTotalBytes =
+    typeof options.maxTotalBytes === 'number' && options.maxTotalBytes > 0
+      ? options.maxTotalBytes
+      : DEFAULT_MAX_TOTAL_BYTES;
 
   // Scan tail for any EOCD with non-zero comment or ZIP64 structures
   const scanStart = Math.max(0, buf.length - 65557);
@@ -288,6 +310,7 @@ export function preflightZip(rawBuffer, options = {}) {
   const parsedEntries = [];
   const seenPaths = new Set();
   let cdCursor = cdOffset;
+  let totalUncompressedBytes = 0;
 
   for (let i = 0; i < totalEntries; i += 1) {
     if (cdCursor + 46 > eocdOffset) {
@@ -311,6 +334,7 @@ export function preflightZip(rawBuffer, options = {}) {
     const extraLen = buf.readUInt16LE(cdCursor + 30);
     const fileCommentLen = buf.readUInt16LE(cdCursor + 32);
     const entryDisk = buf.readUInt16LE(cdCursor + 34);
+    const externalFileAttrs = buf.readUInt32LE(cdCursor + 38);
     const lfhOffset = buf.readUInt32LE(cdCursor + 42);
 
     if (
@@ -339,6 +363,10 @@ export function preflightZip(rawBuffer, options = {}) {
     const cdExtraBuf = buf.subarray(cdCursor + 46 + nameLen, cdCursor + 46 + nameLen + extraLen);
     if (hasZip64ExtraField(cdExtraBuf)) {
       errors.push(`엔트리 "${entryPath}": Central Directory에 ZIP64 extra field(0x0001)가 있습니다.`);
+    }
+    const unixMode = (externalFileAttrs >>> 16) & UNIX_FILE_TYPE_MASK;
+    if (unixMode === UNIX_SYMLINK_MODE) {
+      errors.push(`엔트리 "${entryPath}": 심볼릭 링크(symlink) ZIP 엔트리는 허용되지 않습니다.`);
     }
     if (options.requireZeroComment !== false && fileCommentLen !== 0) {
       errors.push(`엔트리 "${entryPath}": 파일 코멘트 길이는 0이어야 합니다.`);
@@ -412,13 +440,27 @@ export function preflightZip(rawBuffer, options = {}) {
       errors.push(`엔트리 "${entryPath}": LFH와 Central Directory 메타데이터가 일치하지 않습니다.`);
     }
 
+    if (uncompSize > maxEntryBytes) {
+      errors.push(
+        `엔트리 "${entryPath}": 압축 해제 크기(${uncompSize}B)가 단일 엔트리 상한(${maxEntryBytes}B)을 초과합니다.`
+      );
+      cdCursor = headerEnd;
+      continue;
+    }
+
     const compData = buf.subarray(dataStart, dataEnd);
     let data = null;
     try {
       if (method === 0) {
         data = Buffer.from(compData);
       } else if (method === 8) {
-        data = zlib.inflateRawSync(compData);
+        data = zlib.inflateRawSync(compData, { maxOutputLength: maxEntryBytes + 1 });
+        if (data.length > maxEntryBytes) {
+          errors.push(
+            `엔트리 "${entryPath}": 실제 압축 해제 크기가 단일 엔트리 상한(${maxEntryBytes}B)을 초과합니다.`
+          );
+          data = null;
+        }
       } else {
         errors.push(`엔트리 "${entryPath}": 지원하지 않는 압축 방식(method=${method})입니다.`);
       }
@@ -427,6 +469,12 @@ export function preflightZip(rawBuffer, options = {}) {
     }
 
     if (data) {
+      totalUncompressedBytes += data.length;
+      if (totalUncompressedBytes > maxTotalBytes) {
+        errors.push(
+          `엔트리 "${entryPath}": 아카이브 전체 압축 해제 크기(${totalUncompressedBytes}B)가 상한(${maxTotalBytes}B)을 초과합니다.`
+        );
+      }
       if (data.length !== uncompSize) {
         errors.push(
           `엔트리 "${entryPath}": 압축 해제 크기 불일치 (expected ${uncompSize}, actual ${data.length}).`

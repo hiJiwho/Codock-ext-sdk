@@ -6,6 +6,7 @@ import { createDeterministicZip, preflightZip } from '../src/zip.mjs';
 import {
   SHA256_REGEX,
   computeSdkContentSha256,
+  findPrototypePollutionKey,
   listSdkPayloadFiles,
   sha256Hex,
   validateExtSdkManifest,
@@ -24,6 +25,10 @@ export function validateRegistryJsonStructure(registry) {
   const errors = [];
   if (!registry || typeof registry !== 'object' || Array.isArray(registry)) {
     return { ok: false, errors: ['registry.json must be a JSON object.'] };
+  }
+  const regProto = findPrototypePollutionKey(registry);
+  if (regProto) {
+    return { ok: false, errors: [`E_PROTO_POLLUTION: Forbidden key "${regProto}" in registry.json.`] };
   }
   if (registry.schemaVersion !== 1) {
     errors.push(`Unsupported registry schemaVersion: ${registry.schemaVersion}`);
@@ -57,7 +62,7 @@ export function validateRegistryJsonStructure(registry) {
     if (pkg.kind !== 'ext') {
       errors.push(`Package "${id}": kind must be "ext" (got "${pkg.kind}").`);
     }
-    if (typeof pkg.sha256 !== 'string' || !SHA256_REGEX.test(pkg.sha256)) {
+    if (typeof pkg.sha256 !== 'string' || !SHA256_REGEX.test(pkg.sha256) || /^0{64}$/.test(pkg.sha256)) {
       errors.push(`E_SHA256_MISSING: Package "${id}" is missing a valid 64-hex sha256.`);
     }
     if (typeof pkg.sizeBytes !== 'number' || !Number.isInteger(pkg.sizeBytes) || pkg.sizeBytes <= 0) {
@@ -93,8 +98,10 @@ export function validateRegistryJsonStructure(registry) {
 
     const isOfficial = OFFICIAL_FIRST_PARTY_IDS.has(id);
     if (isOfficial) {
-      if (pkg.verified !== true) {
-        errors.push(`Official 1st-party package "${id}" must have verified: true.`);
+      if (pkg.verified !== true || pkg.badge !== null) {
+        errors.push(
+          `Official 1st-party package "${id}" must have verified: true and badge: null (got verified=${pkg.verified}, badge=${pkg.badge}).`
+        );
       }
     } else {
       if (pkg.verified !== false || pkg.badge !== '미검증') {
@@ -163,8 +170,13 @@ export function buildRegistry({
     throw new Error(`E_SDKS_DIR_MISSING: Directory not found: ${sdksRoot}`);
   }
 
-  const folderNames = fs
-    .readdirSync(sdksRoot, { withFileTypes: true })
+  const rawDirEntries = fs.readdirSync(sdksRoot, { withFileTypes: true });
+  for (const d of rawDirEntries) {
+    if (!d.name.startsWith('.') && d.isSymbolicLink()) {
+      throw new Error(`E_SYMLINK_FORBIDDEN: Symbolic link not allowed under sdks/: ${d.name}`);
+    }
+  }
+  const folderNames = rawDirEntries
     .filter((d) => d.isDirectory() && !d.name.startsWith('.'))
     .map((d) => d.name)
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
@@ -204,7 +216,7 @@ export function buildRegistry({
 
     const check = validateExtSdkManifest(manifest, {
       sdkDir,
-      expectedFolderId: optionsFolderId(folderName, optionsAllowMismatch(manifest)),
+      expectedFolderId: folderName,
     });
     if (!check.ok) {
       throw new Error(`E_SDK_INVALID (${folderName}): ${check.errors.join(' | ')}`);
@@ -351,14 +363,6 @@ export function buildRegistry({
   return registry;
 }
 
-function optionsAllowMismatch(manifest) {
-  // Folder name must match manifest.id unless intentionally testing duplicate manifest IDs in different folders
-  return Boolean(manifest && manifest.__allowFolderIdMismatchForDuplicateTest);
-}
-
-function optionsFolderId(folderName, allowMismatch) {
-  return allowMismatch ? undefined : folderName;
-}
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === __filename;
 if (isMain) {
