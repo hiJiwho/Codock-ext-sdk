@@ -1,0 +1,73 @@
+{
+  "id": "flutter-bdm",
+  "name": "Bo-dock Flutter BDM Extension SDK",
+  "description": "Bo-dock Store Tier-2 (.flutter.BDM / dart_eval-0.7 module.evc) 내보내기 및 PR 번들 생성 공식 Extension/Build SDK",
+  "version": "1.0.0",
+  "kind": "ext",
+  "entry": "build/exporter.mjs",
+  "apiVersion": "1.0",
+  "minCodockVersion": "1.0.0",
+  "targets": [
+    "flutter.BDM"
+  ],
+  "requiresLang": [
+    "flutter"
+  ],
+  "compatibility": {
+    "codockApi": "^1.0",
+    "runtime": "flutter_eval",
+    "evcFormat": "dart_eval-0.7",
+    "bridgeProtocol": "bodock-ipc-v2",
+    "dualRuntime": true,
+    "storeSchemaVersion": 3,
+    "tier": "second",
+    "format": "flutter.BDM",
+    "node": ">=18.0.0"
+  },
+  "blocks": [
+    {
+      "id": "flutter-bdm.timer",
+      "file": "blocks/timer.json",
+      "label": "교실 카운트다운 타이머 시작"
+    },
+    {
+      "id": "flutter-bdm.clipboard-copy",
+      "file": "blocks/clipboard-copy.json",
+      "label": "클립보드에 텍스트 복사"
+    },
+    {
+      "id": "flutter-bdm.toast-banner",
+      "file": "blocks/toast-banner.json",
+      "label": "Bo-dock IPC 토스트 알림"
+    },
+    {
+      "id": "flutter-bdm.widget-card",
+      "file": "blocks/widget-card.json",
+      "label": "홈 위젯 상태 카드 갱신"
+    }
+  ],
+  "templates": [
+    {
+      "id": "flutter-bdm.starter-timer",
+      "file": "templates/starter-timer.json",
+      "name": "Flutter 교실 타이머 모듈"
+    },
+    {
+      "id": "flutter-bdm.starter-widget",
+      "file": "templates/starter-widget.json",
+      "name": "Flutter 클립보드 & 홈 위젯 모듈"
+    }
+  ],
+  "files": [
+    "blocks/clipboard-copy.json",
+    "blocks/timer.json",
+    "blocks/toast-banner.json",
+    "blocks/widget-card.json",
+    "build/exporter.mjs",
+    "build/validator.mjs",
+    "build/zip.mjs",
+    "templates/starter-timer.json",
+    "templates/starter-widget.json"
+  ],
+  "sha256": "239433d65abf075b8089a213ec49627a8fb59105e82a72e9b8e017491298acf6"
+}

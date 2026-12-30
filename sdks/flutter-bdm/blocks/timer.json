@@ -1,0 +1,12 @@
+{
+  "id": "flutter-bdm.timer",
+  "label": "교실 카운트다운 타이머 시작",
+  "category": "classroom",
+  "shape": "statement",
+  "platform": "flutter",
+  "permissions": ["storage"],
+  "args": [
+    { "name": "SECONDS", "type": "number", "label": "초", "default": 300, "min": 1, "max": 7200 }
+  ],
+  "dartCodeTemplate": "await bridge.storageSet('timer_seconds', {{SECONDS}});"
+}

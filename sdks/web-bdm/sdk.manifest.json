@@ -1,0 +1,71 @@
+{
+  "id": "web-bdm",
+  "name": "Bo-dock Web BDM Extension SDK",
+  "description": "Bo-dock Store Tier-3 (.web.BDM) 내보내기 및 PR 번들 생성 공식 Extension/Build SDK (BodockSDK v2.0.0 내장)",
+  "version": "1.0.0",
+  "kind": "ext",
+  "entry": "build/exporter.mjs",
+  "apiVersion": "1.0",
+  "minCodockVersion": "1.0.0",
+  "targets": [
+    "web.BDM"
+  ],
+  "requiresLang": [
+    "html-ts"
+  ],
+  "compatibility": {
+    "codockApi": "^1.0",
+    "bodockSdkVersion": "2.0.0",
+    "storeSchemaVersion": 3,
+    "tier": "third",
+    "format": "web.BDM",
+    "node": ">=18.0.0"
+  },
+  "blocks": [
+    {
+      "id": "web-bdm.meal-alarm",
+      "file": "blocks/meal-alarm.json",
+      "label": "급식 알림 표시"
+    },
+    {
+      "id": "web-bdm.class-notice",
+      "file": "blocks/class-notice.json",
+      "label": "학급 공지 저장"
+    },
+    {
+      "id": "web-bdm.pomodoro-widget",
+      "file": "blocks/pomodoro-widget.json",
+      "label": "홈 위젯 세션 기록 업데이트"
+    },
+    {
+      "id": "web-bdm.theme-sync",
+      "file": "blocks/theme-sync.json",
+      "label": "Bo-dock 테마 동기화"
+    }
+  ],
+  "templates": [
+    {
+      "id": "web-bdm.starter-classroom",
+      "file": "templates/starter-classroom.json",
+      "name": "교실 공지 & 알림 보드"
+    },
+    {
+      "id": "web-bdm.starter-widget",
+      "file": "templates/starter-widget.json",
+      "name": "포모도로 타이머 + 커스텀 홈 위젯"
+    }
+  ],
+  "files": [
+    "blocks/class-notice.json",
+    "blocks/meal-alarm.json",
+    "blocks/pomodoro-widget.json",
+    "blocks/theme-sync.json",
+    "build/exporter.mjs",
+    "build/validator.mjs",
+    "build/vendor/bodock-sdk.js",
+    "build/zip.mjs",
+    "templates/starter-classroom.json",
+    "templates/starter-widget.json"
+  ],
+  "sha256": "055c2c249b59e5fa3a408311fc2d66f87ab1f9e94c700da55a548d36a30d6b3b"
+}

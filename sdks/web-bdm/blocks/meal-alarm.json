@@ -1,0 +1,12 @@
+{
+  "id": "web-bdm.meal-alarm",
+  "label": "급식 알림 표시",
+  "category": "school",
+  "shape": "statement",
+  "platform": "web",
+  "permissions": ["storage", "toast"],
+  "args": [
+    { "name": "MESSAGE", "type": "string", "label": "알림 문구", "default": "점심시간 10분 전입니다!" }
+  ],
+  "codeTemplate": "await BodockSDK.toast.show({ message: {{MESSAGE}}, type: 'info' });"
+}

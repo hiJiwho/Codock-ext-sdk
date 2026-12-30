@@ -1,0 +1,12 @@
+{
+  "id": "flutter-bdm.widget-card",
+  "label": "홈 위젯 상태 카드 갱신",
+  "category": "widget",
+  "shape": "statement",
+  "platform": "flutter",
+  "permissions": ["storage", "theme"],
+  "args": [
+    { "name": "TITLE", "type": "string", "label": "카드 제목", "default": "오늘의 시간표" }
+  ],
+  "dartCodeTemplate": "await bridge.storageSet('widget_title', {{TITLE}});"
+}
