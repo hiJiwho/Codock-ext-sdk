@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-31T07:45:00.000Z",
+  "generatedAt": "2026-12-31T16:45:00.000Z",
   "domain": "adds.sdks.codock.753210.xyz",
   "baseUrl": "https://adds.sdks.codock.753210.xyz/v2",
   "packages": [
@@ -8,12 +8,12 @@
       "kind": "adds",
       "id": "bodock-bdm",
       "name": "Bo-dock .BDM Export",
-      "version": "2.0.1",
+      "version": "2.0.2",
       "verified": true,
       "badge": "공식 검증됨",
-      "url": "https://adds.sdks.codock.753210.xyz/v2/dist/bodock-bdm-2.0.1.zip",
-      "sha256": "bd516b245576962de3713f208c464f7cf03fcdf8351a29fe0981974324d34724",
-      "sizeBytes": 282480,
+      "url": "https://adds.sdks.codock.753210.xyz/v2/dist/bodock-bdm-2.0.2.zip",
+      "sha256": "4b5550d792895644e3af9364c8cbc952ad073d10439f3ad683b3db13bf987c60",
+      "sizeBytes": 282535,
       "codockApi": "^2.0.0",
       "minCodockVersion": "2.0.0",
       "targets": [
